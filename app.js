@@ -215,7 +215,7 @@ function scanner(kind, cb) {
     var det = null;
     try { if ('BarcodeDetector' in window) det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) {}
     var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
-    function ensureLib(next) { if (window.jsQR) return next(); var s = document.createElement('script'); s.src = 'lib/jsQR.js'; s.onload = next; document.head.appendChild(s); }
+    function ensureLib(next) { if (window.jsQR) return next(); var s = document.createElement('script'); s.src = 'jsQR.js'; s.onload = next; document.head.appendChild(s); }
     var busy = false;
     function tick() {
       if (stopped || busy || !v.videoWidth) return; busy = true;
