@@ -218,7 +218,7 @@ function splash() {
 }
 function horizonScreen() {
   setTitle('Horizon'); $('menuBtn').style.display = 'block';
-  show('<div class="card" style="text-align:center"><img src="premier-logo.png" alt="Premier Cleaning" style="max-width:240px;width:70%;height:auto"><h2 style="margin-top:12px">Corizon</h2><p class="muted">Opening new horizons</p></div>' +
+  show('<div class="card" style="text-align:center"><div class="czb" role="img" aria-label="Corizon"><span class="l">Cor</span><span class="r">izon</span></div><h2 style="margin-top:14px">Horizon</h2><p class="muted">Opening new horizons</p></div>' +
     '<div class="card"><b>Horizon</b><p class="muted">Research the towns and cities we want to clean, and keep track of the venues and chains we already look after.</p></div>' +
     '<a class="btn green" href="https://ibc.infinitybusinesscoaching.co.uk/target" target="_blank" rel="noopener" style="text-decoration:none"><span class="ic">&#128506;</span>Open the Horizon map</a>' +
     '<button class="btn alt" id="bk">' + L.back + '</button>');

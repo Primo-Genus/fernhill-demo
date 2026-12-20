@@ -46,3 +46,6 @@ video{width:100%;border-radius:14px;background:#000;max-height:60vh}
 #spL .ss{right:12px;color:#17789a;text-align:right}#spR .ss{left:12px;color:#fff}
 #splash.show .ss{opacity:1}
 .skip{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:rgba(0,0,0,.35);color:#fff;border:0;border-radius:20px;padding:8px 18px;font-size:14px;z-index:2}
+
+.tl{display:inline-flex;align-items:center;gap:10px}.tm{width:30px;height:30px;border-radius:8px;display:block}
+.czb{display:inline-flex;border:3px solid #17789a;border-radius:8px;overflow:hidden;font:600 40px/1 -apple-system,Helvetica,Arial,sans-serif;letter-spacing:-1px}.czb .l{background:#fff;color:#17789a;padding:10px 0 10px 16px}.czb .r{background:#17789a;color:#fff;padding:10px 16px 10px 0}
