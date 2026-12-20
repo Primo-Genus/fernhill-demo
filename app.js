@@ -1,4 +1,4 @@
-/* Fernhill Team app (demo). Plain JavaScript, no build step. Data lives behind the Apps Script API in config.js. */
+/* Corizon app (demo). Plain JavaScript, no build step. Data lives behind the Apps Script API in config.js. */
 (function () {
 'use strict';
 var CFG = window.FH_CONFIG || {};
@@ -80,7 +80,7 @@ function boot() {
 }
 function lock() { S.session = null; S.me = null; saveSess(); $('menuBtn').style.display = 'none'; unlockScreen(L.enterPin); }
 function welcome(code) {
-  setTitle('Fernhill Team'); $('menuBtn').style.display = 'none';
+  setTitle('Corizon'); $('menuBtn').style.display = 'none';
   show('<div class="card"><h2>' + L.welcome + '</h2><p>Scan in and out at work. Check your van.</p></div>' +
     '<button class="btn green" id="b1"><span class="ic">&#128273;</span>' + L.haveCode + '</button>' +
     (standalone ? '' : '<button class="btn alt" id="b2"><span class="ic">&#128241;</span>' + L.installHelp + '</button>'));
@@ -139,7 +139,7 @@ function choosePin(code) {
   step1();
 }
 function unlockScreen(title) {
-  setTitle('Fernhill Team'); $('menuBtn').style.display = 'none';
+  setTitle('Corizon'); $('menuBtn').style.display = 'none';
   var name = ls('fh_name');
   var pad = pinPad($('app'), (name ? L.hello + ', ' + name : title || L.enterPin), L.enterPin, function (p) {
     pad.msg('<div class="bar"><i></i></div>');
@@ -156,9 +156,11 @@ function unlockScreen(title) {
 }
 
 /* ---------- home ---------- */
+function todayKey() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
 function home() {
   var me = S.me; ls('fh_name', me.firstName);
-  $('menuBtn').style.display = 'block'; setTitle('Fernhill Team');
+  if (me.caps.splash && !S.splashDone && ls('fh_splash') !== todayKey()) return splash();
+  $('menuBtn').style.display = 'block'; setTitle('Corizon');
   var c = me.caps, h = '<div class="card"><h2>' + L.hello + ', ' + esc(me.firstName) + '</h2><div class="muted">' + esc(me.roleName) + '</div></div><div id="q"></div>';
   h += '<button class="btn green" id="hScan"><span class="ic">&#128247;</span><span>' + L.scan + '<small>' + L.scanSub + '</small></span></button>';
   h += '<div id="today"></div>';
@@ -184,6 +186,43 @@ function home() {
     if ($('today')) { $('today').innerHTML = t; $('today').onclick = function (e) { var b = e.target.closest('button'); if (b) siteScreen(b.getAttribute('data-s')); }; }
   });
   flushQueue();
+}
+
+
+/* ---------- opening screen: once per day for managers and above ---------- */
+function splash() {
+  var me = S.me, canH = !!me.caps.horizon, el = document.createElement('div'); el.id = 'splash';
+  el.innerHTML = '<div class="pan" id="spL" role="button" tabindex="0" aria-label="Open Core"><div class="sw">Cor<span class="sx" id="sxe">e</span></div><div class="ss">The core of your business.</div></div>' +
+    '<div class="pan" id="spR" role="button" tabindex="0" aria-label="' + (canH ? 'Open Horizon' : 'Horizon needs permission') + '"><div class="sw"><span class="sx" id="sxh">Hor</span>izon</div><div class="ss">Opening new horizons.</div></div>' +
+    '<button class="skip" id="spSkip">Skip</button>';
+  document.body.appendChild(el);
+  var tm = [], done = false;
+  function at(f, ms) { tm.push(setTimeout(f, ms)); }
+  function finish(dest) {
+    if (done) return; done = true; tm.forEach(clearTimeout); ls('fh_splash', todayKey()); S.splashDone = true;
+    el.parentNode && el.parentNode.removeChild(el);
+    if (dest === 'horizon') horizonScreen(); else home();
+  }
+  function key(n, fn) { n.onclick = fn; n.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } }; }
+  key($('spL'), function () { finish('core'); });
+  key($('spR'), function () { canH ? finish('horizon') : finish('core'); });
+  $('spSkip').onclick = function () { finish('core'); };
+  if (!canH) $('spR').style.opacity = '.92';
+  var red = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (red) { el.className = 'go merge show'; if (!canH) at(function () { finish('core'); }, 800); return; }
+  el.offsetWidth;
+  at(function () { el.classList.add('go'); }, 50);
+  at(function () { el.classList.add('merge'); }, 1500);
+  at(function () { el.classList.add('show'); }, 2500);
+  if (!canH) at(function () { finish('core'); }, 4000);
+}
+function horizonScreen() {
+  setTitle('Horizon'); $('menuBtn').style.display = 'block';
+  show('<div class="card" style="text-align:center"><img src="premier-logo.png" alt="Premier Cleaning" style="max-width:240px;width:70%;height:auto"><h2 style="margin-top:12px">Corizon</h2><p class="muted">Opening new horizons</p></div>' +
+    '<div class="card"><b>Horizon</b><p class="muted">Research the towns and cities we want to clean, and keep track of the venues and chains we already look after.</p></div>' +
+    '<a class="btn green" href="https://ibc.infinitybusinesscoaching.co.uk/target" target="_blank" rel="noopener" style="text-decoration:none"><span class="ic">&#128506;</span>Open the Horizon map</a>' +
+    '<button class="btn alt" id="bk">' + L.back + '</button>');
+  $('bk').onclick = home;
 }
 
 /* ---------- QR scanner (camera). Reads the site or van code. ---------- */

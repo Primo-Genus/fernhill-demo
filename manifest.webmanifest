@@ -1,13 +1,13 @@
 {
-  "name": "Fernhill Team (demo)",
-  "short_name": "Fernhill",
+  "name": "Corizon (demo)",
+  "short_name": "Corizon",
   "description": "Scan in and out, and vehicle checks.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1f3864",
-  "theme_color": "#1f3864",
+  "background_color": "#17789a",
+  "theme_color": "#17789a",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
