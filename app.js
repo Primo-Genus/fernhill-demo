@@ -159,7 +159,7 @@ function unlockScreen(title) {
 function todayKey() { var d = new Date(); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); }
 function home() {
   var me = S.me; ls('fh_name', me.firstName);
-  if (me.caps.splash && !S.splashDone && ls('fh_splash') !== todayKey()) return splash();
+  if (me.caps.splash && !S.splashDone && ls('fh_splash') !== me.id + '|' + todayKey()) return splash();
   $('menuBtn').style.display = 'block'; setTitle('Corizon');
   var c = me.caps, h = '<div class="card"><h2>' + L.hello + ', ' + esc(me.firstName) + '</h2><div class="muted">' + esc(me.roleName) + '</div></div><div id="q"></div>';
   h += '<button class="btn green" id="hScan"><span class="ic">&#128247;</span><span>' + L.scan + '<small>' + L.scanSub + '</small></span></button>';
@@ -199,7 +199,7 @@ function splash() {
   var tm = [], done = false;
   function at(f, ms) { tm.push(setTimeout(f, ms)); }
   function finish(dest) {
-    if (done) return; done = true; tm.forEach(clearTimeout); ls('fh_splash', todayKey()); S.splashDone = true;
+    if (done) return; done = true; tm.forEach(clearTimeout); ls('fh_splash', me.id + '|' + todayKey()); S.splashDone = true;
     el.parentNode && el.parentNode.removeChild(el);
     if (dest === 'horizon') horizonScreen(); else home();
   }
