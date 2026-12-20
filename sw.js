@@ -1,5 +1,5 @@
 // Keeps the app's own files on the phone so it opens with no signal. Data calls are never cached.
-var CACHE = 'corizon-v4';
+var CACHE = 'corizon-v5';
 var FILES = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'manifest.webmanifest', 'jsQR.js', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {
