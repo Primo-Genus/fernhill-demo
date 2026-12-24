@@ -49,3 +49,9 @@ video{width:100%;border-radius:14px;background:#000;max-height:60vh}
 
 .tl{display:inline-flex;align-items:center;gap:10px}.tm{width:30px;height:30px;border-radius:8px;display:block}
 .czb{display:inline-flex;border:3px solid #17789a;border-radius:8px;overflow:hidden;font:600 40px/1 -apple-system,Helvetica,Arial,sans-serif;letter-spacing:-1px}.czb .l{background:#fff;color:#17789a;padding:10px 0 10px 16px}.czb .r{background:#17789a;color:#fff;padding:10px 16px 10px 0}
+
+.money{font-size:40px;font-weight:800;color:#17789a;margin:2px 0}.small{font-size:13px}
+.chk{display:flex;gap:12px;align-items:flex-start;margin:12px 0;font-weight:400}.chk input{width:26px;height:26px;margin-top:2px;flex:none}
+details{margin-top:8px}summary{font-weight:700;color:#17789a;padding:6px 0}
+.docrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0}.docrow>div{flex:1}.docrow .btn{width:auto;min-width:110px}
+.pdfpg{display:block;margin:0 auto 12px;border:1px solid #ccd;border-radius:6px;background:#fff;max-width:100%}

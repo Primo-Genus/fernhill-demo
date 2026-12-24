@@ -161,10 +161,13 @@ function home() {
   var me = S.me; ls('fh_name', me.firstName);
   if (me.caps.splash && !S.splashDone && ls('fh_splash') !== me.id + '|' + todayKey()) return splash();
   $('menuBtn').style.display = 'block'; setTitle('Corizon');
-  var c = me.caps, h = '<div class="card"><h2>' + L.hello + ', ' + esc(me.firstName) + '</h2><div class="muted">' + esc(me.roleName) + '</div></div><div id="q"></div>';
+  var c = me.caps, h = '<div class="card"><h2>' + L.hello + ', ' + esc(me.firstName) + '</h2><div class="muted">' + esc(me.roleName) + '</div></div><div id="q"></div><div id="earn"></div>';
   h += '<button class="btn green" id="hScan"><span class="ic">&#128247;</span><span>' + L.scan + '<small>' + L.scanSub + '</small></span></button>';
   h += '<div id="today"></div>';
   if (c.vehicle) h += '<button class="btn" id="hVan"><span class="ic">&#128656;</span><span>Vehicle check<small>' + (me.myVan ? esc(me.myVan.reg) : 'Scan the van QR code') + '</small></span></button>';
+  if (c.earn) h += '<button class="btn" id="hRep"><span class="ic">&#128247;</span><span>Weekly report photo<small>Venue manager\'s report, to the WhatsApp group</small></span></button>';
+  if (c.adhoc) h += '<button class="btn alt" id="hAdh"><span class="ic">&#128222;</span>Ad Hoc: shifts to check</button><button class="btn alt" id="hRpt"><span class="ic">&#128196;</span>Weekly reports: who has sent</button>';
+  if (c.rates) h += '<button class="btn alt" id="hRate"><span class="ic">&#163;</span>Pay rates</button>';
   if (c.tracker) h += '<button class="btn alt" id="hTrk"><span class="ic">&#128205;</span>Today: who scanned</button>';
   if (c.fleet) h += '<button class="btn alt" id="hFleet"><span class="ic">&#128295;</span>Fleet overview</button>';
   if (c.staff) h += '<button class="btn alt" id="hStaff"><span class="ic">&#128100;</span>Staff phones and codes</button>';
@@ -173,6 +176,9 @@ function home() {
   show(h);
   $('hScan').onclick = function () { scanner('site', function (id) { siteScreen(id); }); };
   if ($('hVan')) $('hVan').onclick = function () { me.myVan ? vehicleScreen(me.myVan.id) : scanner('van', vehicleScreen); };
+  if ($('hRep')) $('hRep').onclick = function () { scanner('site', reportScreen); };
+  if ($('hAdh')) $('hAdh').onclick = adhocScreen; if ($('hRpt')) $('hRpt').onclick = reportsScreen; if ($('hRate')) $('hRate').onclick = ratesScreen;
+  if (c.earn) loadEarnings();
   if ($('hTrk')) $('hTrk').onclick = trackerScreen; if ($('hFleet')) $('hFleet').onclick = fleetScreen;
   if ($('hStaff')) $('hStaff').onclick = staffScreen;
   if ($('hSite')) $('hSite').onclick = function () { scanner('site', setSiteScreen); };
@@ -230,19 +236,20 @@ function parseCode(text) {
   var s = String(text || '').trim(), m;
   try { var u = new URL(s); if (u.searchParams.get('s')) s = u.searchParams.get('s'); else if (u.searchParams.get('v')) s = u.searchParams.get('v'); } catch (e) {}
   s = s.toUpperCase().replace(/\s/g, '');
+  if ((m = /^(?:DOC:)?(D-(?:HS|COSHH)-V\d{1,4})$/.exec(s))) return { kind: 'doc', id: m[1] };
   if ((m = /^(VH\d{1,4})$/.exec(s))) return { kind: 'van', id: m[1] };
   if ((m = /^(V\d{1,4})$/.exec(s))) return { kind: 'site', id: m[1] };
   return null;
 }
 function scanner(kind, cb) {
-  setTitle(kind === 'van' ? 'Scan the van code' : L.scan);
+  setTitle(kind === 'van' ? 'Scan the van code' : kind === 'doc' ? 'Scan the safety QR code' : L.scan);
   show('<div class="card"><video id="vid" playsinline muted></video><p class="muted" id="smsg">Point the camera at the QR code.</p></div>' +
-    '<div class="card"><label for="man">' + L.typeId + '</label><input type="text" id="man" autocapitalize="characters" placeholder="V900"><button class="btn" id="mgo" style="margin-top:10px">' + L.go + '</button></div><button class="btn alt" id="cx">' + L.cancel + '</button>');
+    '<div class="card"><label for="man">' + L.typeId + '</label><input type="text" id="man" autocapitalize="characters" placeholder="' + (kind === 'doc' ? 'D-HS-V900' : 'V900') + '"><button class="btn" id="mgo" style="margin-top:10px">' + L.go + '</button></div><button class="btn alt" id="cx">' + L.cancel + '</button>');
   var stream = null, stopped = false, timer = null;
   function stop() { stopped = true; clearInterval(timer); if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
   function got(text) {
     var p = parseCode(text);
-    if (!p || (kind !== 'any' && p.kind !== kind)) { $('smsg').textContent = kind === 'van' ? 'That is not a van code. Try again.' : 'That is not a site code. Try again.'; return false; }
+    if (!p || (kind !== 'any' && p.kind !== kind)) { $('smsg').textContent = kind === 'van' ? 'That is not a van code. Try again.' : kind === 'doc' ? 'That is not a health and safety or COSHH code. Try again.' : 'That is not a site code. Try again.'; return false; }
     stop(); cb(p.id); return true;
   }
   $('cx').onclick = function () { stop(); home(); };
@@ -278,31 +285,55 @@ function getLoc(cb) {
 }
 
 /* ---------- scan in / out ---------- */
+function money(n) { return '\u00a3' + Number(n || 0).toFixed(2); }
 function siteScreen(siteId) {
   setTitle(L.scan); show('<div class="card"><div class="bar"><i></i></div></div>');
   api('scanInit', { siteId: siteId }, function (d) {
     if (!d.ok) { show('<div class="card err">' + esc(d.error) + '</div><button class="btn alt" id="bk">' + L.back + '</button>'); $('bk').onclick = home; return; }
-    var type = 'Arrive';
-    show('<div class="card"><h2>' + esc(d.site.name) + '</h2><div class="muted">' + esc(d.site.town) + '</div><div id="st" class="muted" style="margin-top:8px"></div></div>' +
+    var type = 'Arrive', needs = d.needs || [];
+    var docs = needs.length ? '<div class="card" id="acks"><b>Before you start work here</b><p class="muted">Scan each safety QR code at the venue, then read the document that opens.</p>' +
+      needs.map(function (n) { return '<div class="docrow"><div><b>' + (n.type === 'COSHH' ? 'COSHH' : 'Health and safety') + '</b><div class="muted small">' + esc(n.title) + '</div></div><button class="btn alt dbtn" data-d="' + esc(n.docId) + '" style="min-height:52px;margin:0;font-size:17px"><span class="ic">&#128247;</span>Scan</button></div>'; }).join('') + '</div>' : '';
+    show('<div class="card"><h2>' + esc(d.site.name) + '</h2><div class="muted">' + esc(d.site.town) + '</div><div id="st" class="muted" style="margin-top:8px"></div></div>' + docs +
       '<div class="tog" id="tt"><button data-v="Arrive" class="on ok">' + L.arrive + '</button><button data-v="Leave">' + L.leave + '</button></div>' +
-      '<p class="muted">' + L.locNote + '</p><div id="msg"></div><button class="btn green" id="go"><span class="ic">&#128205;</span><span id="gl">' + L.scanIn + '</span></button><button class="btn alt" id="bk">' + L.cancel + '</button>');
-    function setType(t) { type = t; document.querySelectorAll('#tt button').forEach(function (b) { b.className = b.getAttribute('data-v') === t ? 'on ' + (t === 'Arrive' ? 'ok' : 'bad') : ''; }); $('gl').textContent = t === 'Arrive' ? L.scanIn : L.scanOut; }
+      '<p class="muted">' + L.locNote + '</p><div id="msg"></div><button class="btn green" id="go"><span class="ic">&#128205;</span><span id="gl">' + L.scanIn + '</span></button>' +
+      '<button class="btn alt" id="any" style="display:none"><span class="ic">&#9888;&#65039;</span><span>Scan in anyway<small>My manager will be told I have not read the safety documents.</small></span></button><button class="btn alt" id="bk">' + L.cancel + '</button>');
+    document.querySelectorAll('.dbtn').forEach(function (b) {
+      b.onclick = function () {
+        var want = b.getAttribute('data-d'), doc = needs.filter(function (n) { return n.docId === want; })[0];
+        scanner('doc', function (id) {
+          if (id !== want) {
+            var other = needs.filter(function (n) { return n.docId === id; })[0];
+            if (!other) { alert('That code is for a different venue. Scan the code at ' + d.site.name + '.'); return siteScreen(siteId); }
+            doc = other;
+          }
+          docViewer(siteId, doc, function () { siteScreen(siteId); });
+        });
+      };
+    });
+    function refresh() { var gate = type === 'Arrive' && needs.length > 0; $('go').disabled = !!gate; $('any').style.display = gate ? 'flex' : 'none'; if ($('acks')) $('acks').style.display = type === 'Arrive' ? 'block' : 'none'; }
+    function setType(t) { type = t; document.querySelectorAll('#tt button').forEach(function (b) { b.className = b.getAttribute('data-v') === t ? 'on ' + (t === 'Arrive' ? 'ok' : 'bad') : ''; }); $('gl').textContent = t === 'Arrive' ? L.scanIn : L.scanOut; refresh(); }
     $('tt').onclick = function (e) { var b = e.target.closest('button'); if (b) setType(b.getAttribute('data-v')); };
     $('bk').onclick = home;
     api('scanState', { siteId: siteId }, function (r) { if (r && r.next) { setType(r.next); $('st').textContent = r.last ? 'Last: ' + r.last.type + ' at ' + r.last.time : ''; } });
-    $('go').onclick = function () {
-      var btn = $('go'); btn.disabled = true; $('gl').textContent = L.gettingLoc; $('msg').innerHTML = '';
+    function send() {
+      var btn = $('go'); btn.disabled = true; $('any').style.display = 'none'; $('gl').textContent = L.gettingLoc; $('msg').innerHTML = '';
       getLoc(function (loc) {
         $('gl').textContent = L.saving;
         var payload = { siteId: siteId, scanType: type, lat: loc.lat === undefined ? null : loc.lat, lng: loc.lng === undefined ? null : loc.lng, accuracy: loc.acc === undefined ? null : loc.acc,
           deviceTime: new Date().toISOString(), sentLate: false, note: loc.err || '', browser: (isIOS ? 'iOS ' : 'other ') + (standalone ? 'app' : 'browser') };
-        api('scanSubmit', { payload: payload }, function (r) {
-          if (r.offline) { queueScan(payload, d.site.name); return resultScreen({ queued: true, site: d.site.name, type: type }); }
-          if (!r.ok) { $('msg').innerHTML = '<div class="err">' + esc(r.error) + '</div>'; btn.disabled = false; setType(type); return; }
-          resultScreen(r, loc);
-        });
+        function submit() {
+          api('scanSubmit', { payload: payload }, function (r) {
+            if (r.offline) { queueScan(payload, d.site.name); return resultScreen({ queued: true, site: d.site.name, type: type }); }
+            if (!r.ok) { $('msg').innerHTML = '<div class="err">' + esc(r.error) + '</div>'; btn.disabled = false; setType(type); return; }
+            resultScreen(r, loc);
+          });
+        }
+        submit();
       });
-    };
+    }
+    $('go').onclick = send;
+    $('any').onclick = send;
+    refresh();
   });
 }
 function resultScreen(r, loc) {
@@ -311,10 +342,21 @@ function resultScreen(r, loc) {
   var good = r.result === 'Inside';
   var why = { 'Outside': 'You seem to be away from the site. Your manager can see this.', 'Low accuracy': 'Your phone could not find where you are exactly. Your manager can see this.',
     'No location': 'The app could not see where you are' + (loc && loc.err ? ' (' + loc.err + ')' : '') + '. Your manager can see this.', 'Site has no location': 'This site has no location yet. The scan is saved.' }[r.result] || '';
+  var ck = r.clock && !r.clock.error ? r.clock : null, info = '';
+  if (ck && r.type === 'Arrive') {
+    if (ck.duplicate) info = '<div class="warn">You were already scanned in here.</div>';
+    else if (ck.window === 'OnTime') info = '<div class="okbox">On time. Your shift has started.</div>';
+    else if (ck.window === 'Early' || ck.window === 'Late') info = '<div class="warn">You are ' + Math.abs(ck.diffMin) + ' minutes ' + (ck.window === 'Early' ? 'early' : 'late') + ' (planned ' + esc(ck.plannedStart) + '). You are signed in. Your manager will ring you to check.</div>';
+    var more = (ck.flags || []).filter(function (f) { return f !== 'Late arrival' && f !== 'Early arrival' && f !== 'Outside site boundary'; });
+    if (more.length) info += '<div class="warn">Your manager will be told: ' + esc(more.join(', ')) + '.</div>';
+  } else if (ck && r.type === 'Leave') {
+    if (ck.status === 'Complete') info = '<div class="okbox"><b>Shift complete.</b> ' + esc(ck.hours) + ' hours' + (ck.amount != null ? ', about ' + money(ck.amount) + ' before tax' : '') + '. It is on your timesheet.</div>';
+    else info = '<div class="warn">Shift saved. Your manager is checking it (' + esc((ck.flags || []).join(', ')) + '). It is added to your week when they have.</div>';
+  }
   show('<div class="card"><div class="big ' + (good ? 'pass' : 'fail') + '">' + (good ? '&#10003;' : '&#9888;&#65039;') + '</div><h2 style="text-align:center">' + (r.type === 'Arrive' ? L.scanIn : L.scanOut) + ' &middot; ' + esc(r.time) + '</h2>' +
     '<p style="text-align:center"><b>' + esc(r.site) + '</b></p>' + (good ? '<p style="text-align:center">' + L.inside + '</p>' : '') +
     (r.distance !== '' && r.distance != null ? '<p class="muted" style="text-align:center">' + esc(r.distance) + ' m from the site</p>' : '') +
-    (why ? '<div class="warn">' + esc(why) + '</div>' : '') + '<p class="muted" style="text-align:center">' + (r.booked ? 'On your list for today.' : 'Not on your list for today. Saved anyway.') + '</p></div>' +
+    (why ? '<div class="warn">' + esc(why) + '</div>' : '') + info + (ck ? '' : '<p class="muted" style="text-align:center">' + (r.booked ? 'On your list for today.' : 'Not on your list for today. Saved anyway.') + '</p>') + '</div>' +
     '<button class="btn" id="ok"><span class="ic">&#127968;</span>' + L.ok + '</button>');
   $('ok').onclick = home;
 }
@@ -440,6 +482,171 @@ function setSiteScreen(siteId) {
         }); }); };
   });
 }
+
+
+/* ---------- safety document viewer: shows every page, unlocks "I have read this" at the end ---------- */
+var pdfLib = null;
+function loadPdf(cb, fail) {
+  if (pdfLib) return cb(pdfLib);
+  import('./pdfjs/pdf.min.mjs').then(function (m) { m.GlobalWorkerOptions.workerSrc = './pdfjs/pdf.worker.min.mjs'; pdfLib = m; cb(m); }).catch(fail);
+}
+function docViewer(siteId, doc, done) {
+  setTitle(doc.type === 'COSHH' ? 'COSHH' : 'Health and safety');
+  show('<div class="card"><b>' + esc(doc.title) + '</b><p class="muted" id="dmsg">Opening the document. Scroll to the end.</p><div id="pages"></div><div id="endmark" style="height:2px"></div></div>' +
+    '<button class="btn green" id="rd" disabled><span class="ic">&#10003;</span>I have read this</button><button class="btn alt" id="dc">' + L.cancel + '</button>');
+  $('dc').onclick = done;
+  var reachedEnd = false, allDrawn = false;
+  function unlock() { if (reachedEnd && allDrawn) { $('rd').disabled = false; $('dmsg').textContent = 'You can now confirm.'; } }
+  $('rd').onclick = function () {
+    var b = $('rd'); b.disabled = true;
+    api('ack', { siteId: siteId, docIds: [doc.docId] }, function (r) {
+      if (!r || !r.ok) { $('dmsg').textContent = (r && r.error) || 'Could not save. Check your signal and try again.'; b.disabled = false; return; }
+      done();
+    });
+  };
+  if (!doc.url) { $('dmsg').textContent = 'No document has been added for this venue yet. Tell your manager.'; return; }
+  loadPdf(function (pdfjs) {
+    pdfjs.getDocument({ url: doc.url }).promise.then(function (pdf) {
+      var box = $('pages'), width = Math.min(box.clientWidth || 340, 800), ratio = Math.min(window.devicePixelRatio || 1, 2), n = pdf.numPages, i = 0;
+      function next() {
+        if (i >= n) { allDrawn = true; unlock(); return; }
+        i++;
+        pdf.getPage(i).then(function (pg) {
+          var v0 = pg.getViewport({ scale: 1 }), sc = width / v0.width, vp = pg.getViewport({ scale: sc * ratio });
+          var cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height; cv.style.width = width + 'px'; cv.style.height = (vp.height / ratio) + 'px'; cv.className = 'pdfpg';
+          box.appendChild(cv);
+          return pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise.then(next);
+        }).catch(function () { $('dmsg').textContent = 'A page would not draw. Go back and scan again.'; });
+      }
+      $('dmsg').textContent = 'Read to the end. There are ' + n + ' pages.';
+      next();
+      var io = 'IntersectionObserver' in window ? new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting && allDrawn) { reachedEnd = true; unlock(); } }); }, { threshold: 0 }) : null;
+      var chk = setInterval(function () {
+        if (!$('endmark')) return clearInterval(chk);
+        var r = $('endmark').getBoundingClientRect();
+        if (allDrawn && r.top < window.innerHeight) { reachedEnd = true; unlock(); clearInterval(chk); }
+      }, 400);
+    }).catch(function () { $('dmsg').textContent = 'The document would not open. Check your signal and try again.'; });
+  }, function () { $('dmsg').textContent = 'The document viewer would not load. Check your signal and try again.'; });
+}
+
+/* ---------- my week: estimated gross pay ---------- */
+function loadEarnings() {
+  api('earnings', {}, function (r) {
+    if (!r.ok || !$('earn')) return;
+    var rows = r.shifts.map(function (x) {
+      return '<div class="item"><div class="nm">' + esc(x.venue) + '</div><div class="muted">' + esc(x.date) + (x.in ? ' &middot; ' + esc(x.in) + (x.out ? '-' + esc(x.out) : '') : '') + '</div>' +
+        '<div>' + (x.amount != null ? '<b>' + money(x.amount) + '</b> <span class="muted">' + esc(x.hours) + ' h</span> ' : '') + '<span class="pill ' + (x.status === 'Done' || x.status === 'Checked' ? 'g' : 'n') + '">' + esc(x.status) + '</span></div></div>';
+    }).join('');
+    $('earn').innerHTML = '<div class="card"><div class="muted">This week so far (estimated, before tax)</div><div class="money">' + money(r.total) + '</div>' +
+      '<div class="muted">' + esc(r.hours) + ' hours paid so far, week starting ' + esc(r.weekStart) + '</div>' +
+      (r.inProgress ? '<div class="okbox">Working now at ' + esc(r.inProgress.venue) + ' since ' + esc(r.inProgress.since) + '. It is added when you scan out.</div>' : '') +
+      (r.pending ? '<div class="warn">' + r.pending + ' shift' + (r.pending > 1 ? 's' : '') + ' waiting for your manager to check. ' + (r.pending > 1 ? 'They are' : 'It is') + ' not in the total yet.</div>' : '') +
+      (r.noRate ? '<div class="warn">Some shifts have no pay rate set yet. Ask your manager.</div>' : '') +
+      (rows ? '<details><summary>My shifts this week</summary>' + rows + '</details>' : '') + '<p class="muted small">' + esc(r.note) + '</p></div>';
+  });
+}
+
+/* ---------- weekly report photo: goes to WhatsApp, only a log line is kept ---------- */
+function reportScreen(siteId) {
+  setTitle('Weekly report'); show('<div class="card"><div class="bar"><i></i></div></div>');
+  api('scanInit', { siteId: siteId }, function (d) {
+    if (!d.ok) { show('<div class="card err">' + esc(d.error) + '</div><button class="btn alt" id="bk">' + L.back + '</button>'); $('bk').onclick = home; return; }
+    show('<div class="card"><h2>' + esc(d.site.name) + '</h2><p>Take a clear photo of the venue manager\'s signed report for this week. Then send it to your WhatsApp group.</p>' +
+      '<p class="muted">The photo is not kept in Corizon. It only goes to WhatsApp. Corizon keeps a note that you sent one.</p>' +
+      '<label class="btn alt" style="justify-content:center" for="pic"><span class="ic">&#128247;</span>Take the photo</label><input type="file" id="pic" accept="image/*" capture="environment" style="display:none"><img id="pv" alt="" style="display:none;width:100%;border-radius:12px;margin-top:10px"><div id="msg"></div></div>' +
+      '<button class="btn green" id="snd" disabled><span class="ic">&#128172;</span>Send to WhatsApp</button><button class="btn alt" id="bk">' + L.cancel + '</button>');
+    $('bk').onclick = home;
+    var file = null;
+    function logIt() { api('reportShared', { siteId: siteId }, function (r) { if (!r.ok) { $('msg').innerHTML = '<div class="err">' + esc(r.error) + '</div>'; return; } show('<div class="card"><div class="big pass">&#10003;</div><p style="text-align:center">Noted. Thank you.</p></div><button class="btn" id="ok">' + L.ok + '</button>'); $('ok').onclick = home; }); }
+    $('pic').onchange = function () { file = this.files && this.files[0]; if (!file) return; $('pv').src = URL.createObjectURL(file); $('pv').style.display = 'block'; $('snd').disabled = false; };
+    $('snd').onclick = function () {
+      if (!file) return;
+      var data = { files: [file], title: 'Weekly report', text: d.site.name + ' weekly report' };
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share(data).then(logIt).catch(function (e) { if (e && e.name === 'AbortError') $('msg').innerHTML = '<div class="warn">Not sent. Press the button again when you are ready.</div>'; else $('msg').innerHTML = '<div class="err">Could not open WhatsApp. Save the photo and send it in the group yourself.</div>'; });
+      } else {
+        var a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'report.jpg'; document.body.appendChild(a); a.click(); a.remove();
+        $('msg').innerHTML = '<div class="warn">Your phone cannot open WhatsApp from here. The photo was saved. Send it in the WhatsApp group, then press the button below.</div><button class="btn" id="did" style="margin-top:10px">I have sent it</button>';
+        $('did').onclick = logIt;
+      }
+    };
+  });
+}
+
+/* ---------- manager screens: Ad Hoc, weekly reports, pay rates ---------- */
+function plain(title, action, payload, draw) {
+  setTitle(title); show('<div class="card"><div class="bar"><i></i></div></div>');
+  api(action, payload || {}, function (r) {
+    if (!r.ok) { show('<div class="card err">' + esc(r.error) + '</div><button class="btn alt" id="bk">' + L.back + '</button>'); $('bk').onclick = home; return; }
+    show(draw(r) + '<button class="btn alt" id="bk">' + L.back + '</button>'); $('bk').onclick = home;
+  });
+}
+function adhocScreen() {
+  plain('Ad Hoc: shifts to check', 'adhoc', {}, function (r) {
+    if (!r.shifts.length) return '<div class="card"><div class="big pass">&#10003;</div><p style="text-align:center">Nothing to check.</p></div>';
+    return '<p class="muted">Ring the cleaner, then say what the shift is paid on. Nothing is paid for a flagged shift until you do.</p>' + r.shifts.map(function (x) {
+      var tel = x.phone ? ' <a href="tel:' + esc(String(x.phone).replace(/\s+/g, '')) + '">Ring</a>' : '';
+      var form = x.finished ? '<select class="o"><option value="Planned">Pay the planned hours' + (x.plannedHours !== '' ? ' (' + esc(x.plannedHours) + ')' : '') + '</option><option value="Actual">Pay the hours they scanned' + (x.actualHours !== '' && x.actualHours != null ? ' (' + esc(x.actualHours) + ')' : '') + '</option><option value="Adjusted">I will type the hours</option><option value="NoPay">Do not pay</option></select>' +
+        '<input type="number" class="h" step="0.25" placeholder="Hours to pay" style="display:none"><input type="text" class="n" placeholder="Note: who you spoke to, what was agreed"><button class="btn green sv" style="min-height:52px;margin:8px 0 0;font-size:17px"><span class="ic">&#10003;</span>Save</button><div class="mg"></div>'
+        : '<p class="muted">Still working. Decide after they scan out.</p>';
+      return '<div class="card" data-s="' + esc(x.shiftId) + '"><b>' + esc(x.person) + '</b>' + tel + '<div class="muted">' + esc(x.site) + ' &middot; ' + esc(x.date) + '</div>' +
+        '<div class="muted">Planned ' + esc(x.plannedStart || '?') + '-' + esc(x.plannedEnd || '?') + ' &middot; Scanned ' + esc(x.in || '-') + '-' + esc(x.out || 'still in') + '</div>' +
+        '<div>' + x.flags.map(function (f) { return '<span class="pill" title="' + esc(f.details) + '">' + esc(f.reason) + '</span>'; }).join('') + '</div>' +
+        x.flags.map(function (f) { return '<div class="muted small">' + esc(f.details) + '</div>'; }).join('') + form + '</div>';
+    }).join('');
+  });
+  setTimeout(function () {
+    var box = $('app'); if (!box) return;
+    box.onchange = function (e) { if (e.target.classList.contains('o')) e.target.parentNode.querySelector('.h').style.display = e.target.value === 'Adjusted' ? 'block' : 'none'; };
+    box.onclick = function (e) {
+      var b = e.target.closest('.sv'); if (!b) return; var card = b.closest('.card');
+      b.disabled = true;
+      api('adhocResolve', { shiftId: card.getAttribute('data-s'), outcome: card.querySelector('.o').value, hours: card.querySelector('.h').value, note: card.querySelector('.n').value }, function (r) {
+        if (!r.ok) { card.querySelector('.mg').innerHTML = '<div class="err">' + esc(r.error) + '</div>'; b.disabled = false; return; }
+        adhocScreen();
+      });
+    };
+  }, 0);
+}
+function reportsScreen() {
+  plain('Weekly reports', 'reports', {}, function (r) {
+    return '<div class="card"><b>Week starting ' + esc(r.weekStart) + '</b><p class="muted">' + (r.missing ? r.missing + ' site' + (r.missing > 1 ? 's have' : ' has') + ' not sent a report yet.' : 'Every site has sent one.') + '</p>' +
+      '<div style="overflow-x:auto"><table><tr><th>Site</th><th>Sent</th><th>Last</th></tr>' + r.venues.map(function (v) { return '<tr><td><b>' + esc(v.name) + '</b><br><span class="muted">' + esc(v.town) + '</span></td><td><span class="pill ' + (v.count ? 'g' : '') + '">' + (v.count ? v.count : 'None') + '</span></td><td class="muted">' + esc(v.who) + '<br>' + esc(v.time) + '</td></tr>'; }).join('') + '</table></div>' +
+      '<p class="muted small">This shows that someone opened the WhatsApp share. The photos themselves are in the WhatsApp group.</p></div>';
+  });
+}
+function ratesScreen() {
+  plain('Pay rates', 'rates', {}, function (r) {
+    return '<div class="card"><p class="muted">A new rate starts on the date you choose and never changes pay that was already earned. Every change is recorded with your name.</p><input type="text" id="flt" placeholder="Find a name"></div><div id="lst"></div>';
+  });
+  var tm = setInterval(function () {
+    if (!$('flt')) return; clearInterval(tm);
+    api('rates', {}, function (r) {
+      if (!r.ok) return;
+      var open = null;
+      function draw() {
+        var f = $('flt').value.toLowerCase();
+        $('lst').innerHTML = r.people.filter(function (p) { return !f || p.name.toLowerCase().indexOf(f) >= 0; }).slice(0, 40).map(function (p) {
+          return '<div class="card" data-p="' + esc(p.id) + '"><b>' + esc(p.name) + '</b> <span class="muted">' + esc(p.role) + '</span><div>' + (p.rate != null ? '<span class="money" style="font-size:26px">' + money(p.rate) + '</span> <span class="muted">/ hour since ' + esc(p.since) + '</span>' : '<span class="pill">No rate set</span>') + '</div>' +
+            (p.next ? '<div class="warn">Changes to ' + money(p.next.rate) + ' from ' + esc(p.next.from) + '</div>' : '') +
+            (open === p.id ? '<label>New rate per hour</label><input type="number" step="0.01" class="nr"><label>Starts on</label><input type="date" class="nd" value="' + tomorrow() + '"><label>Reason</label><input type="text" class="nn" placeholder="For example: annual review"><div class="mg"></div><div class="row2"><button class="btn green sv" style="min-height:52px;font-size:17px">Save</button><button class="btn alt cn" style="min-height:52px;font-size:17px">Cancel</button></div>' :
+              '<button class="btn alt ch" style="min-height:52px;margin:8px 0 0;font-size:17px">Change rate</button>') +
+            (p.history.length ? '<details><summary class="muted">History</summary>' + p.history.map(function (h) { return '<div class="muted small">' + esc(h.from) + ': ' + money(h.rate) + ' &middot; ' + esc(h.by) + ' &middot; ' + esc(h.reason) + '</div>'; }).join('') + '</details>' : '') + '</div>';
+        }).join('');
+      }
+      draw(); $('flt').oninput = draw;
+      $('lst').onclick = function (e) {
+        var b = e.target.closest('button'); if (!b) return; var card = b.closest('.card'), pid = card.getAttribute('data-p');
+        if (b.classList.contains('ch')) { open = pid; draw(); } else if (b.classList.contains('cn')) { open = null; draw(); }
+        else if (b.classList.contains('sv')) { b.disabled = true;
+          api('rateSet', { personId: pid, rate: card.querySelector('.nr').value, from: card.querySelector('.nd').value, reason: card.querySelector('.nn').value }, function (x) {
+            if (!x.ok) { card.querySelector('.mg').innerHTML = '<div class="err">' + esc(x.error) + '</div>'; b.disabled = false; return; } ratesScreen(); }); }
+      };
+    });
+  }, 50);
+}
+function tomorrow() { var d = new Date(); d.setDate(d.getDate() + 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 
 boot();
 })();
