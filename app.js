@@ -317,13 +317,14 @@ function siteScreen(siteId) {
   setTitle(L.scan); show('<div class="card"><div class="bar"><i></i></div></div>');
   api('scanInit', { siteId: siteId }, function (d) {
     if (!d.ok) { show('<div class="card err">' + esc(d.error) + '</div><button class="btn alt" id="bk">' + L.back + '</button>'); $('bk').onclick = home; return; }
-    var type = 'Arrive', needs = d.needs || [];
+    var type = 'Arrive', needs = d.needs || [], ready = false;
     var docs = needs.length ? '<div class="card" id="acks"><b>Before you start work here</b><p class="muted">Scan each safety QR code at the venue, then read the document that opens.</p>' +
       needs.map(function (n) { return '<div class="docrow"><div><b>' + (n.type === 'COSHH' ? 'COSHH' : 'Health and safety') + '</b><div class="muted small">' + esc(n.title) + '</div></div><button class="btn alt dbtn" data-d="' + esc(n.docId) + '" style="min-height:52px;margin:0;font-size:17px"><span class="ic">&#128247;</span>Scan</button></div>'; }).join('') + '</div>' : '';
+    // The venue code is already scanned. Arrive and Leave are the action buttons: only the one that makes sense is live (green), the other is greyed out.
     show('<div class="card"><h2>' + esc(d.site.name) + '</h2><div class="muted">' + esc(d.site.town) + '</div><div id="st" class="muted" style="margin-top:8px"></div></div>' + docs +
-      '<div class="tog" id="tt"><button data-v="Arrive" class="on ok">' + L.arrive + '</button><button data-v="Leave">' + L.leave + '</button></div>' +
-      '<p class="muted">' + L.locNote + '</p><div id="msg"></div><button class="btn green" id="go"><span class="ic">&#128205;</span><span id="gl">' + L.scanIn + '</span></button>' +
-      '<button class="btn alt" id="any" style="display:none"><span class="ic">&#9888;&#65039;</span><span>Scan in anyway<small>My manager will be told I have not read the safety documents.</small></span></button><button class="btn alt" id="bk">' + L.cancel + '</button>');
+      '<div class="tog act" id="tt"><button data-v="Arrive" disabled>' + L.arrive + '</button><button data-v="Leave" disabled>' + L.leave + '</button></div>' +
+      '<p class="muted">' + L.locNote + '</p><div id="msg"></div>' +
+      '<button class="btn alt" id="any" style="display:none"><span class="ic">&#9888;&#65039;</span><span>Arrive anyway<small>My manager will be told I have not read the safety documents.</small></span></button><button class="btn alt" id="bk">' + L.cancel + '</button>');
     document.querySelectorAll('.dbtn').forEach(function (b) {
       b.onclick = function () {
         var want = b.getAttribute('data-d'), doc = needs.filter(function (n) { return n.docId === want; })[0];
@@ -337,32 +338,40 @@ function siteScreen(siteId) {
         });
       };
     });
-    function refresh() { var gate = type === 'Arrive' && needs.length > 0; $('go').disabled = !!gate; $('any').style.display = gate ? 'flex' : 'none'; if ($('acks')) $('acks').style.display = type === 'Arrive' ? 'block' : 'none'; }
-    function setType(t) { type = t; document.querySelectorAll('#tt button').forEach(function (b) { b.className = b.getAttribute('data-v') === t ? 'on ' + (t === 'Arrive' ? 'ok' : 'bad') : ''; }); $('gl').textContent = t === 'Arrive' ? L.scanIn : L.scanOut; refresh(); }
-    $('tt').onclick = function (e) { var b = e.target.closest('button'); if (b) setType(b.getAttribute('data-v')); };
+    function paint(busy) {
+      var gate = type === 'Arrive' && needs.length > 0;
+      document.querySelectorAll('#tt button').forEach(function (b) {
+        var v = b.getAttribute('data-v'), live = ready && !busy && v === type && !(v === 'Arrive' && gate);
+        b.className = ready && v === type ? 'on ok' : '';
+        b.disabled = !live;
+      });
+      $('any').style.display = ready && !busy && gate ? 'flex' : 'none';
+      if ($('acks')) $('acks').style.display = type === 'Arrive' ? 'block' : 'none';
+    }
     $('bk').onclick = home;
     api('scanState', { siteId: siteId }, function (r) {
-      if (r && r.next) { setType(r.next); $('tt').style.display = 'none'; $('st').textContent = r.last ? 'Last: ' + r.last.type + ' at ' + r.last.time : ''; }   // only the action that makes sense is offered
+      if (r && r.next) type = r.next;
+      ready = true;
+      $('st').textContent = r && r.last ? 'Last: ' + r.last.type + ' at ' + r.last.time : '';
+      paint(false);
     });
     function send() {
-      var btn = $('go'); btn.disabled = true; $('any').style.display = 'none'; $('gl').textContent = L.gettingLoc; $('msg').innerHTML = '';
+      var btn = document.querySelector('#tt button[data-v="' + type + '"]'), label = btn.textContent;
+      paint(true); btn.textContent = L.gettingLoc; $('msg').innerHTML = '';
       getLoc(function (loc) {
-        $('gl').textContent = L.saving;
+        btn.textContent = L.saving;
         var payload = { siteId: siteId, scanType: type, lat: loc.lat === undefined ? null : loc.lat, lng: loc.lng === undefined ? null : loc.lng, accuracy: loc.acc === undefined ? null : loc.acc,
           deviceTime: new Date().toISOString(), sentLate: false, note: loc.err || '', browser: (isIOS ? 'iOS ' : 'other ') + (standalone ? 'app' : 'browser') };
-        function submit() {
-          api('scanSubmit', { payload: payload }, function (r) {
-            if (r.offline) { queueScan(payload, d.site.name); return resultScreen({ queued: true, site: d.site.name, type: type }); }
-            if (!r.ok) { $('msg').innerHTML = '<div class="err">' + esc(r.error) + '</div>'; btn.disabled = false; setType(type); return; }
-            resultScreen(r, loc);
-          });
-        }
-        submit();
+        api('scanSubmit', { payload: payload }, function (r) {
+          if (r.offline) { queueScan(payload, d.site.name); return resultScreen({ queued: true, site: d.site.name, type: type }); }
+          if (!r.ok) { $('msg').innerHTML = '<div class="err">' + esc(r.error) + '</div>'; btn.textContent = label; paint(false); return; }
+          resultScreen(r, loc);
+        });
       });
     }
-    $('go').onclick = send;
+    $('tt').onclick = function (e) { var b = e.target.closest('button'); if (b && !b.disabled) send(); };
     $('any').onclick = send;
-    refresh();
+    paint(false);
   });
 }
 function resultScreen(r, loc) {

@@ -55,3 +55,6 @@ video{width:100%;border-radius:14px;background:#000;max-height:60vh}
 details{margin-top:8px}summary{font-weight:700;color:#17789a;padding:6px 0}
 .docrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0}.docrow>div{flex:1}.docrow .btn{width:auto;min-width:110px}
 .pdfpg{display:block;margin:0 auto 12px;border:1px solid #ccd;border-radius:6px;background:#fff;max-width:100%}
+.tog.act button{min-height:64px;font-size:20px;font-weight:700}
+.tog.act button:disabled{background:#e4e7ea;border-color:#e4e7ea;color:#8a949c}
+.tog.act button.on.ok:disabled{background:#1e8e3e;border-color:#1e8e3e;color:#fff;opacity:.55}
