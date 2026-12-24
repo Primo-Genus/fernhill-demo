@@ -38,7 +38,10 @@ function api(action, data, cb) {
   var timer = setTimeout(function () { if (!done) { done = true; cb({ ok: false, offline: true, error: L.offline }); } }, 25000);
   fetch(CFG.api, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (j) {
     if (done) return; done = true; clearTimeout(timer);
-    if (j && j.relogin) { S.session = null; saveSess(); return unlockScreen(L.enterPin); }
+    if (j && j.relogin) {
+      if (action === 'scanSubmit' && data && data.payload) { data.payload.sentLate = true; queueScan(data.payload, ''); }   // never lose a scan: it is sent as soon as the PIN is entered
+      S.session = null; saveSess(); return unlockScreen(L.enterPin);
+    }
     if (j && j.ok !== false) touch();
     cb(j || { ok: false, error: 'No answer.' });
   }).catch(function () { if (done) return; done = true; clearTimeout(timer); cb({ ok: false, offline: true, error: L.offline }); });
