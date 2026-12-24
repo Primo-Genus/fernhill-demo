@@ -488,7 +488,7 @@ function setSiteScreen(siteId) {
 var pdfLib = null;
 function loadPdf(cb, fail) {
   if (pdfLib) return cb(pdfLib);
-  import('./pdfjs/pdf.min.mjs').then(function (m) { m.GlobalWorkerOptions.workerSrc = './pdfjs/pdf.worker.min.mjs'; pdfLib = m; cb(m); }).catch(fail);
+  import('./pdf.min.mjs').then(function (m) { m.GlobalWorkerOptions.workerSrc = './pdf.worker.min.mjs'; pdfLib = m; cb(m); }).catch(fail);
 }
 function docViewer(siteId, doc, done) {
   setTitle(doc.type === 'COSHH' ? 'COSHH' : 'Health and safety');
