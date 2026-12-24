@@ -245,36 +245,60 @@ function parseCode(text) {
   return null;
 }
 function scanner(kind, cb) {
+  var typed = kind === 'van';                       // venue and safety codes can only be scanned, never typed
   setTitle(kind === 'van' ? 'Scan the van code' : kind === 'doc' ? 'Scan the safety QR code' : L.scan);
-  show('<div class="card"><video id="vid" playsinline muted></video><p class="muted" id="smsg">Point the camera at the QR code.</p></div>' +
-    '<div class="card"><label for="man">' + L.typeId + '</label><input type="text" id="man" autocapitalize="characters" placeholder="' + (kind === 'doc' ? 'D-HS-V900' : 'V900') + '"><button class="btn" id="mgo" style="margin-top:10px">' + L.go + '</button></div><button class="btn alt" id="cx">' + L.cancel + '</button>');
-  var stream = null, stopped = false, timer = null;
-  function stop() { stopped = true; clearInterval(timer); if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
+  show('<div class="card"><video id="vid" playsinline muted></video><p class="muted" id="smsg">Point the camera at the QR code.</p><div id="fmsg"></div></div>' +
+    (typed ? '<div class="card"><label for="man">' + L.typeId + '</label><input type="text" id="man" autocapitalize="characters" placeholder="VH001"><button class="btn" id="mgo" style="margin-top:10px">' + L.go + '</button></div>' : '') +
+    '<button class="btn alt" id="cx">' + L.cancel + '</button>');
+  var stream = null, stopped = false, paused = false, timer = null, failTimer = null, attempt = 1, failId = null, failKind = kind === 'doc' ? 'safety' : 'venue';
+  function stop() { stopped = true; clearInterval(timer); clearTimeout(failTimer); if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); }
+  function report(reason) {
+    if (kind === 'van') return;
+    getLoc(function (loc) {
+      var pl = { kind: failKind, attempts: attempt, reason: reason, lat: loc.lat === undefined ? null : loc.lat, lng: loc.lng === undefined ? null : loc.lng, accuracy: loc.acc === undefined ? null : loc.acc };
+      if (failId) pl.failId = failId;
+      api('scanFail', { payload: pl }, function (r) { if (r && r.ok && r.failId) failId = r.failId; });
+    });
+  }
+  function failed(reason) {
+    if (stopped || paused) return; paused = true; clearTimeout(failTimer); report(reason);
+    var msg = attempt === 1 ? '<b>The code would not scan.</b> Make sure the QR code is clean: wipe the laminate with your sleeve. Hold your phone steady, about 20 to 30 cm away, in good light.' :
+      attempt === 2 ? '<b>Still not scanning.</b> Scan the venue\'s other QR code. It is on the blue folder.' :
+      '<b>Still not scanning.</b> Your area manager has been told. Ring them if you cannot get in.';
+    $('fmsg').innerHTML = '<div class="warn">' + msg + '</div><button class="btn" id="retry" style="margin-top:10px">Scan again</button>';
+    $('retry').onclick = function () { attempt++; paused = false; $('fmsg').innerHTML = ''; $('smsg').textContent = 'Point the camera at the QR code.'; armTimer(); };
+  }
+  function armTimer() { clearTimeout(failTimer); if (kind !== 'van') failTimer = setTimeout(function () { failed('Camera could not read a code'); }, 15000); }
   function got(text) {
     var p = parseCode(text);
-    if (!p || (kind !== 'any' && p.kind !== kind)) { $('smsg').textContent = kind === 'van' ? 'That is not a van code. Try again.' : kind === 'doc' ? 'That is not a health and safety or COSHH code. Try again.' : 'That is not a site code. Try again.'; return false; }
-    stop(); cb(p.id); return true;
+    if (!p || (kind !== 'any' && p.kind !== kind)) {
+      if (kind === 'van') { $('smsg').textContent = 'That is not a van code. Try again.'; return false; }
+      failed(!p ? 'Unrecognised code' : 'Wrong kind of code'); return false;
+    }
+    stop();
+    if (failId) api('scanFail', { payload: { failId: failId, kind: failKind, attempts: attempt, outcome: 'Read', venueId: p.id } }, function () {});
+    cb(p.id); return true;
   }
   $('cx').onclick = function () { stop(); home(); };
-  $('mgo').onclick = function () { got($('man').value); };
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('smsg').textContent = 'The camera is not available. Type the code below.'; return; }
+  if (typed) $('mgo').onclick = function () { got($('man').value); };
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('smsg').textContent = typed ? 'The camera is not available. Type the code below.' : 'The camera is not available on this phone.'; if (!typed) failed('No camera'); return; }
   navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (st) {
     if (stopped) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
-    stream = st; var v = $('vid'); v.srcObject = st; v.play();
+    stream = st; var v = $('vid'); v.srcObject = st; v.play(); armTimer();
     var det = null;
     try { if ('BarcodeDetector' in window) det = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) {}
     var cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
     function ensureLib(next) { if (window.jsQR) return next(); var s = document.createElement('script'); s.src = 'jsQR.js'; s.onload = next; document.head.appendChild(s); }
     var busy = false;
     function tick() {
-      if (stopped || busy || !v.videoWidth) return; busy = true;
+      if (stopped || paused || busy || !v.videoWidth) return; busy = true;
       if (det) { det.detect(v).then(function (r) { busy = false; if (r && r.length) got(r[0].rawValue); }).catch(function () { busy = false; }); return; }
       cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0);
       var img = cx.getImageData(0, 0, cv.width, cv.height), r = window.jsQR && window.jsQR(img.data, cv.width, cv.height);
       busy = false; if (r && r.data) got(r.data);
     }
     if (det) timer = setInterval(tick, 250); else ensureLib(function () { timer = setInterval(tick, 300); });
-  }).catch(function () { $('smsg').textContent = 'The camera is not allowed. Type the code below instead.'; });
+  }).catch(function () { $('smsg').textContent = typed ? 'The camera is not allowed. Type the code below instead.' : 'The camera is not allowed. Allow the camera for this app in your phone settings, then try again.'; if (!typed) failed('Camera not allowed'); });
 }
 
 /* ---------- location ---------- */
@@ -589,8 +613,15 @@ function plain(title, action, payload, draw) {
 }
 function adhocScreen() {
   plain('Ad Hoc: shifts to check', 'adhoc', {}, function (r) {
-    if (!r.shifts.length) return '<div class="card"><div class="big pass">&#10003;</div><p style="text-align:center">Nothing to check.</p></div>';
-    return '<p class="muted">Ring the cleaner, then say what the shift is paid on. Nothing is paid for a flagged shift until you do.</p>' + r.shifts.map(function (x) {
+    var fails = (r.fails || []).map(function (f) {
+      var tel = f.phone ? ' <a href="tel:' + esc(String(f.phone).replace(/\s+/g, '')) + '">Ring</a>' : '';
+      return '<div class="card" data-f="' + esc(f.id) + '"><b>' + esc(f.person) + '</b>' + tel + '<div class="muted">' + esc(f.when) + '</div>' +
+        '<div><span class="pill">QR code would not scan</span><span class="pill n">' + esc(f.outcome) + '</span></div>' +
+        '<div class="muted small">It was ' + esc(f.kind) + ', tried ' + f.attempts + (f.attempts > 1 ? ' times' : ' time') + '.' + (f.near ? ' Phone was ' + esc(f.nearM) + ' m from ' + esc(f.near) + '.' : ' Phone was not near a known venue.') + (f.readVenue ? ' Read in the end: ' + esc(f.readVenue) + '.' : '') + '</div>' +
+        '<input type="text" class="fn" placeholder="Note: what you found (dirty code, damaged, other)"><button class="btn green fv" style="min-height:52px;margin:8px 0 0;font-size:17px"><span class="ic">&#10003;</span>Done, looked into it</button><div class="mg"></div></div>';
+    }).join('');
+    if (!r.shifts.length && !fails) return '<div class="card"><div class="big pass">&#10003;</div><p style="text-align:center">Nothing to check.</p></div>';
+    return (fails ? '<h3 style="margin:8px 4px">QR codes that would not scan</h3>' + fails : '') + (r.shifts.length ? '<h3 style="margin:8px 4px">Shifts to check</h3>' : '') + '<p class="muted">Ring the cleaner, then say what the shift is paid on. Nothing is paid for a flagged shift until you do.</p>' + r.shifts.map(function (x) {
       var tel = x.phone ? ' <a href="tel:' + esc(String(x.phone).replace(/\s+/g, '')) + '">Ring</a>' : '';
       var form = x.finished ? '<select class="o"><option value="Planned">Pay the planned hours' + (x.plannedHours !== '' ? ' (' + esc(x.plannedHours) + ')' : '') + '</option><option value="Actual">Pay the hours they scanned' + (x.actualHours !== '' && x.actualHours != null ? ' (' + esc(x.actualHours) + ')' : '') + '</option><option value="Adjusted">I will type the hours</option><option value="NoPay">Do not pay</option></select>' +
         '<input type="number" class="h" step="0.25" placeholder="Hours to pay" style="display:none"><input type="text" class="n" placeholder="Note: who you spoke to, what was agreed"><button class="btn green sv" style="min-height:52px;margin:8px 0 0;font-size:17px"><span class="ic">&#10003;</span>Save</button><div class="mg"></div>'
@@ -605,6 +636,9 @@ function adhocScreen() {
     var box = $('app'); if (!box) return;
     box.onchange = function (e) { if (e.target.classList.contains('o')) e.target.parentNode.querySelector('.h').style.display = e.target.value === 'Adjusted' ? 'block' : 'none'; };
     box.onclick = function (e) {
+      var fb = e.target.closest('.fv');
+      if (fb) { var fc = fb.closest('.card'); fb.disabled = true;
+        api('scanFailResolve', { failId: fc.getAttribute('data-f'), note: fc.querySelector('.fn').value }, function (r) { if (!r.ok) { fc.querySelector('.mg').innerHTML = '<div class="err">' + esc(r.error) + '</div>'; fb.disabled = false; return; } adhocScreen(); }); return; }
       var b = e.target.closest('.sv'); if (!b) return; var card = b.closest('.card');
       b.disabled = true;
       api('adhocResolve', { shiftId: card.getAttribute('data-s'), outcome: card.querySelector('.o').value, hours: card.querySelector('.h').value, note: card.querySelector('.n').value }, function (r) {
