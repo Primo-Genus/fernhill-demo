@@ -192,7 +192,7 @@ function home() {
     var t = '<div class="card"><b>' + L.today + '</b>' + (r.sites.length ? '' : '<p class="muted">' + L.none + '</p>') + r.sites.map(function (s) {
       return '<div class="item"><div class="nm">' + esc(s.name) + '</div><div class="muted">' + esc(s.start) + ' - ' + esc(s.end) + '</div><button class="btn" style="margin:8px 0 0;min-height:52px" data-s="' + esc(s.siteId) + '"><span class="ic">&#9989;</span>' + L.go + '</button></div>';
     }).join('') + '</div>';
-    if ($('today')) { $('today').innerHTML = t; $('today').onclick = function (e) { var b = e.target.closest('button'); if (b) siteScreen(b.getAttribute('data-s')); }; }
+    if ($('today')) { $('today').innerHTML = t; $('today').onclick = function (e) { var b = e.target.closest('button'); if (b) { var want = b.getAttribute('data-s'); scanner('site', function (id) { if (id !== want) { alert('That is not the code for this venue. Scan the QR code at the venue.'); return home(); } siteScreen(id); }); } }; }
   });
   flushQueue();
 }
@@ -317,7 +317,9 @@ function siteScreen(siteId) {
     function setType(t) { type = t; document.querySelectorAll('#tt button').forEach(function (b) { b.className = b.getAttribute('data-v') === t ? 'on ' + (t === 'Arrive' ? 'ok' : 'bad') : ''; }); $('gl').textContent = t === 'Arrive' ? L.scanIn : L.scanOut; refresh(); }
     $('tt').onclick = function (e) { var b = e.target.closest('button'); if (b) setType(b.getAttribute('data-v')); };
     $('bk').onclick = home;
-    api('scanState', { siteId: siteId }, function (r) { if (r && r.next) { setType(r.next); $('st').textContent = r.last ? 'Last: ' + r.last.type + ' at ' + r.last.time : ''; } });
+    api('scanState', { siteId: siteId }, function (r) {
+      if (r && r.next) { setType(r.next); $('tt').style.display = 'none'; $('st').textContent = r.last ? 'Last: ' + r.last.type + ' at ' + r.last.time : ''; }   // only the action that makes sense is offered
+    });
     function send() {
       var btn = $('go'); btn.disabled = true; $('any').style.display = 'none'; $('gl').textContent = L.gettingLoc; $('msg').innerHTML = '';
       getLoc(function (loc) {
